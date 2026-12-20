@@ -1,0 +1,19 @@
+# Render Blueprint: one web service serves the API and the built client.
+# MONGODB_URI is entered in the Render dashboard (sync: false), never committed.
+services:
+  - type: web
+    name: heimdall
+    runtime: node
+    plan: free
+    # --include=dev: Vite and TypeScript are devDependencies and are needed to build
+    # the client, even when NODE_ENV=production is set at build time.
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: NODE_ENV
+        value: production
+      - key: MONGODB_URI
+        sync: false
