@@ -1,18 +1,22 @@
 import { isRouteErrorResponse, Link, useRouteError } from 'react-router';
+import { ApiError } from '../api';
+import { ErrorState } from './ErrorState';
 
-/** Fallback for errors thrown while rendering or loading a route. */
+/** Fallback for errors thrown while loading or rendering a route. */
 export function RouteError() {
   const error = useRouteError();
-  const message = isRouteErrorResponse(error)
-    ? `${error.status} ${error.statusText}`
-    : error instanceof Error
-      ? error.message
-      : 'Something went wrong.';
+  const notFound =
+    (error instanceof ApiError && error.status === 404) ||
+    (isRouteErrorResponse(error) && error.status === 404);
+  const shown = isRouteErrorResponse(error) ? new Error(`${error.status} ${error.statusText}`) : error;
 
   return (
-    <div role="alert" className="mx-auto max-w-xl p-8">
-      <h1 className="text-lg font-semibold">Something went wrong</h1>
-      <p className="mt-2 text-slate-600">{message}</p>
+    <div className="mx-auto max-w-xl py-8">
+      <ErrorState
+        error={shown}
+        title={notFound ? 'Not found' : 'Something went wrong'}
+        onRetry={notFound ? undefined : () => window.location.reload()}
+      />
       <Link to="/" className="mt-4 inline-block text-sm text-blue-700 underline">
         Back to incidents
       </Link>

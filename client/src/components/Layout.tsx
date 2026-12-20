@@ -1,4 +1,4 @@
-import { NavLink, Outlet } from 'react-router';
+import { NavLink, Outlet, useNavigation } from 'react-router';
 
 const links = [
   { to: '/', label: 'Incidents', end: true },
@@ -7,8 +7,17 @@ const links = [
 ];
 
 export function Layout() {
+  const navigation = useNavigation();
+  const loading = navigation.state === 'loading';
+
   return (
     <div className="min-h-screen">
+      <div
+        role="progressbar"
+        aria-label="Loading page"
+        aria-hidden={!loading}
+        className={`fixed inset-x-0 top-0 h-0.5 bg-slate-900 transition-opacity ${loading ? 'animate-pulse opacity-100' : 'opacity-0'}`}
+      />
       <header className="border-b border-slate-200 bg-white">
         <div className="mx-auto flex max-w-6xl items-center gap-8 px-4 py-3">
           <span className="font-semibold tracking-tight">

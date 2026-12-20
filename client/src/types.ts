@@ -1,0 +1,81 @@
+// Hand-mirrored from the server's API. Every timestamp is an ISO 8601 UTC string.
+
+export type Severity = 'critical' | 'warning' | 'info';
+export type IncidentStatus = 'open' | 'acknowledged' | 'resolved';
+
+export interface Service {
+  _id: string;
+  name: string;
+  ownerTeam: string;
+  onCall: string;
+  runbookUrl?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Deploy {
+  _id: string;
+  service: string;
+  version: string;
+  commitSha: string;
+  author: string;
+  deployedAt: string;
+}
+
+export interface SuspectDeploy extends Deploy {
+  minutesBeforeAlert: number;
+  isMostRecent: boolean;
+}
+
+export interface TimelineEntry {
+  at: string;
+  type: 'alert' | 'status' | 'note';
+  message: string;
+}
+
+export interface Incident {
+  _id: string;
+  fingerprint: string;
+  service: string;
+  alertname: string;
+  title: string;
+  severity: Severity;
+  labels: Record<string, string>;
+  status: IncidentStatus;
+  isOpen: boolean;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  occurrences: number;
+  resolvedAt?: string;
+  /** Present on the detail endpoint only; lists omit it. */
+  timeline?: TimelineEntry[];
+}
+
+export interface IncidentDetail {
+  incident: Incident & { timeline: TimelineEntry[] };
+  /** null if the service has since been removed. */
+  service: Service | null;
+  suspectDeploys: SuspectDeploy[];
+}
+
+export interface NewService {
+  name: string;
+  ownerTeam: string;
+  onCall: string;
+  runbookUrl?: string;
+}
+
+export interface NewDeploy {
+  service: string;
+  version: string;
+  commitSha: string;
+  author: string;
+  deployedAt?: string;
+}
+
+export interface ApiErrorDetails {
+  fieldErrors?: Record<string, string[]>;
+  formErrors?: string[];
+  keyValue?: Record<string, unknown>;
+  [key: string]: unknown;
+}
