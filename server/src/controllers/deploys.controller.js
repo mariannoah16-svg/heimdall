@@ -1,18 +1,12 @@
 import { Deploy } from '../models/Deploy.js';
-import { Service } from '../models/Service.js';
-import { ApiError } from '../utils/ApiError.js';
+import { assertServiceExists } from '../services/serviceRegistry.js';
 
 const LIST_LIMIT = 100;
 
-/** POST /api/deploys. The service must exist, or 422, so a typo can't silently miss correlation. */
+/** POST /api/deploys. An unregistered service → 422. */
 export async function createDeploy(req, res) {
   const body = req.validated.body;
-  if (!(await Service.exists({ name: body.service }))) {
-    throw ApiError.unprocessable('UNKNOWN_SERVICE', `Unknown service "${body.service}"`, {
-      fieldErrors: { service: [`No service named "${body.service}" is registered`] },
-      formErrors: [],
-    });
-  }
+  await assertServiceExists(body.service);
   const deploy = await Deploy.create(body);
   res.status(201).json({ deploy });
 }
