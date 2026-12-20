@@ -1,5 +1,6 @@
 # Render Blueprint: one web service serves the API and the built client.
-# MONGODB_URI is entered in the Render dashboard (sync: false), never committed.
+# MONGODB_URI and INGEST_TOKEN are entered in the Render dashboard (sync: false),
+# never committed.
 services:
   - type: web
     name: heimdall
@@ -7,7 +8,9 @@ services:
     plan: free
     # --include=dev: Vite and TypeScript are devDependencies and are needed to build
     # the client, even when NODE_ENV=production is set at build time.
-    buildCommand: npm ci --include=dev && npm run build
+    # npm prune --omit=dev then removes them (and test-only packages) before the
+    # app starts, so only production dependencies ship.
+    buildCommand: npm ci --include=dev && npm run build && npm prune --omit=dev
     startCommand: npm start
     healthCheckPath: /api/health
     envVars:
@@ -16,4 +19,8 @@ services:
       - key: NODE_ENV
         value: production
       - key: MONGODB_URI
+        sync: false
+      # Shared secret for POST /api/alerts and /api/deploys. Required in production:
+      # the server refuses to start without it.
+      - key: INGEST_TOKEN
         sync: false

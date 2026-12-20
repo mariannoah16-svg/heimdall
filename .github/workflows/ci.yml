@@ -42,8 +42,10 @@ jobs:
       - name: Install
         run: npm ci
 
-      - name: Test (server, then client)
-        run: npm test
-
+      # Build first: server/tests/csp.test.js checks the real client build against the
+      # Content-Security-Policy, and skips those checks if client/dist is missing.
       - name: Build client
         run: npm run build
+
+      - name: Test (server, then client)
+        run: npm test

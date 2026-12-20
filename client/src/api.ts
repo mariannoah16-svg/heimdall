@@ -1,6 +1,7 @@
 import type {
   ApiErrorDetails,
   Deploy,
+  Health,
   Incident,
   IncidentDetail,
   IncidentStatus,
@@ -77,6 +78,8 @@ function query(params: Record<string, string | undefined>): string {
 const post = (body: unknown): RequestInit => ({ method: 'POST', body: JSON.stringify(body) });
 
 export const api = {
+  getHealth: (signal?: AbortSignal) => request<Health>('/health', { signal }),
+
   listServices: (signal?: AbortSignal) =>
     request<{ services: Service[] }>('/services', { signal }).then((b) => b.services),
 

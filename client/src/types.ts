@@ -73,6 +73,14 @@ export interface NewDeploy {
   deployedAt?: string;
 }
 
+export interface Health {
+  status: 'ok' | 'degraded';
+  db: 'up' | 'down';
+  uptimeSeconds: number;
+  /** True when POST /api/alerts and /api/deploys need a Bearer token (always in production). */
+  ingestAuth: boolean;
+}
+
 export interface ApiErrorDetails {
   fieldErrors?: Record<string, string[]>;
   formErrors?: string[];

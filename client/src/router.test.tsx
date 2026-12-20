@@ -17,6 +17,8 @@ afterEach(() => {
 
 const ACTIVE = '/api/incidents?status=open%2Cacknowledged';
 
+const health = (ingestAuth: boolean) => ({ status: 'ok', db: 'up', uptimeSeconds: 1, ingestAuth });
+
 const incident = {
   _id: 'i1',
   fingerprint: 'f'.repeat(64),
@@ -247,6 +249,7 @@ describe('deploys page', () => {
         ],
       },
       '/api/services': { services },
+      '/api/health': health(false),
     });
 
     renderAt('/deploys?service=checkout-api');
@@ -257,12 +260,44 @@ describe('deploys page', () => {
   });
 
   it('shows an empty state and asks for a service first when none exist', async () => {
-    stubFetch({ '/api/deploys': { deploys: [] }, '/api/services': { services: [] } });
+    stubFetch({ '/api/deploys': { deploys: [] }, '/api/services': { services: [] }, '/api/health': health(false) });
 
     renderAt('/deploys');
 
     expect(await screen.findByText('No deploys recorded yet')).toBeInTheDocument();
     expect(screen.getByText(/Register a service first/)).toBeInTheDocument();
+  });
+
+  it('shows the record form when ingest needs no token (development)', async () => {
+    stubFetch({ '/api/deploys': { deploys: [] }, '/api/services': { services }, '/api/health': health(false) });
+
+    renderAt('/deploys');
+
+    expect(await screen.findByRole('form', { name: 'Record a deploy' })).toBeInTheDocument();
+    expect(screen.queryByText(/Deploys are recorded by your pipeline/)).not.toBeInTheDocument();
+  });
+
+  it('hides the record form and shows pipeline instructions when ingest needs a token', async () => {
+    stubFetch({ '/api/deploys': { deploys: [] }, '/api/services': { services }, '/api/health': health(true) });
+
+    renderAt('/deploys');
+
+    expect(await screen.findByText(/Deploys are recorded by your pipeline/)).toBeInTheDocument();
+    expect(screen.getByText(/Authorization: Bearer \$INGEST_TOKEN/)).toBeInTheDocument();
+    expect(screen.queryByRole('form', { name: 'Record a deploy' })).not.toBeInTheDocument();
+  });
+
+  it('hides the record form if health cannot be read', async () => {
+    stubFetch({
+      '/api/deploys': { deploys: [] },
+      '/api/services': { services },
+      '/api/health': { status: 503, body: { status: 'degraded' } },
+    });
+
+    renderAt('/deploys');
+
+    expect(await screen.findByText(/Deploys are recorded by your pipeline/)).toBeInTheDocument();
+    expect(screen.queryByRole('form', { name: 'Record a deploy' })).not.toBeInTheDocument();
   });
 });
 

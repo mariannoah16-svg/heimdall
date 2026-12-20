@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import app from '../src/app.js';
 import { Incident } from '../src/models/Incident.js';
 import { Service } from '../src/models/Service.js';
+import { ingestAuth } from './helpers.js';
 
 const MIN = 60 * 1000;
 
@@ -14,7 +15,7 @@ const alert = {
   labels: { region: 'eu-west-1', env: 'prod' },
 };
 
-const post = (body) => request(app).post('/api/alerts').send(body);
+const post = (body) => request(app).post('/api/alerts').set(ingestAuth).send(body);
 
 beforeEach(async () => {
   await Service.create({ name: 'checkout-api', ownerTeam: 'Payments', onCall: 'pay-oncall' });

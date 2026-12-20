@@ -15,10 +15,15 @@
     "build": "npm run build -w client",
     "start": "npm start -w server",
     "test": "npm run test -w server && npm run test -w client",
-    "seed": "npm run seed -w server"
+    "seed": "npm run seed -w server --"
   },
   "devDependencies": {
     "concurrently": "^9.2.0"
+  },
+  "overrides": {
+    "mongodb-memory-server-core": {
+      "mongodb": "~7.9.1"
+    }
   },
   "config": {
     "mongodbMemoryServer": {

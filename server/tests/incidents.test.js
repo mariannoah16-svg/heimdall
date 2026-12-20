@@ -3,12 +3,14 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import app from '../src/app.js';
 import { Incident } from '../src/models/Incident.js';
 import { Service } from '../src/models/Service.js';
+import { ingestAuth } from './helpers.js';
 
 const MISSING_ID = '0123456789abcdef01234567';
 
 const fire = async (overrides = {}) => {
   const res = await request(app)
     .post('/api/alerts')
+    .set(ingestAuth)
     .send({ service: 'checkout-api', alertname: 'HighErrorRate', severity: 'critical', ...overrides });
   expect([200, 201]).toContain(res.status);
   return res.body.incident;
@@ -196,6 +198,7 @@ describe('PATCH /api/incidents/:id/status', () => {
 
     const res = await request(app)
       .post('/api/alerts')
+      .set(ingestAuth)
       .send({ service: 'checkout-api', alertname: 'HighErrorRate', severity: 'critical' });
 
     expect(res.status).toBe(201);

@@ -13,15 +13,40 @@ import { formatDateTime, formatRelative } from '../lib/time';
 
 export async function deploysLoader({ request }: LoaderFunctionArgs) {
   const service = new URL(request.url).searchParams.get('service') || undefined;
-  const [deploys, services] = await Promise.all([
+  const [deploys, services, health] = await Promise.all([
     api.listDeploys({ service }, request.signal),
     api.listServices(request.signal),
+    api.getHealth(request.signal).catch(() => null),
   ]);
-  return { deploys, services, service };
+  // When ingest needs a token (always in production) the browser has no way to send
+  // one, so the form is replaced by pipeline instructions. If health can't be read,
+  // assume the token is required rather than show a form that would get 401.
+  const ingestAuth = health?.ingestAuth ?? true;
+  return { deploys, services, service, ingestAuth };
+}
+
+function PipelineNote() {
+  const origin = typeof window === 'undefined' ? '' : window.location.origin;
+  const example = [
+    `curl -X POST ${origin}/api/deploys \\`,
+    `  -H "Authorization: Bearer $INGEST_TOKEN" \\`,
+    `  -H "Content-Type: application/json" \\`,
+    `  -d '{"service":"checkout-api","version":"v1.4.2","commitSha":"a1b2c3d","author":"sam"}'`,
+  ].join('\n');
+
+  return (
+    <div className="space-y-3 text-sm text-slate-600">
+      <p>
+        Deploys are recorded by your pipeline. Recording needs the server's ingest token, which is not
+        available in the browser.
+      </p>
+      <pre className="overflow-x-auto rounded bg-slate-900 p-3 text-xs text-slate-100">{example}</pre>
+    </div>
+  );
 }
 
 export function Deploys() {
-  const { deploys, services, service } = useLoaderData<typeof deploysLoader>();
+  const { deploys, services, service, ingestAuth } = useLoaderData<typeof deploysLoader>();
   const [, setSearchParams] = useSearchParams();
   const revalidator = useRevalidator();
 
@@ -53,7 +78,8 @@ export function Deploys() {
         <div className="mt-4">
           {deploys.length === 0 ? (
             <EmptyState title={service ? `No deploys recorded for ${service}` : 'No deploys recorded yet'}>
-              Record one with the form, or POST to <code>/api/deploys</code> from your pipeline.
+              {ingestAuth ? 'POST' : 'Record one with the form, or POST'} to <code>/api/deploys</code> from your
+              pipeline.
             </EmptyState>
           ) : (
             <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
@@ -95,7 +121,9 @@ export function Deploys() {
 
       <aside className="rounded-lg border border-slate-200 bg-white p-4">
         <h2 className="mb-3 font-medium">Record a deploy</h2>
-        {services.length === 0 ? (
+        {ingestAuth ? (
+          <PipelineNote />
+        ) : services.length === 0 ? (
           <p className="text-sm text-slate-500">
             Register a service first on the <Link to="/services" className="text-blue-700 underline">Services</Link> page.
           </p>

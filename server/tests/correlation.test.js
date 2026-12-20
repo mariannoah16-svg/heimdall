@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import app from '../src/app.js';
 import { Deploy } from '../src/models/Deploy.js';
 import { Service } from '../src/models/Service.js';
+import { ingestAuth } from './helpers.js';
 
 const MIN = 60 * 1000;
 
@@ -14,7 +15,7 @@ const addDeploy = (version, deployedAt, service = 'checkout-api') =>
   Deploy.create({ service, version, commitSha: 'abcdef1', author: 'sam', deployedAt });
 
 async function openIncident() {
-  const res = await request(app).post('/api/alerts').send({
+  const res = await request(app).post('/api/alerts').set(ingestAuth).send({
     service: 'checkout-api',
     alertname: 'HighErrorRate',
     severity: 'critical',
@@ -109,6 +110,7 @@ describe('suspect deploys ("What changed?")', () => {
     // A repeat with startsAt 15 minutes earlier moves firstSeenAt to T−15m, so the window becomes T−45m..T−15m.
     await request(app)
       .post('/api/alerts')
+      .set(ingestAuth)
       .send({
         service: 'checkout-api',
         alertname: 'HighErrorRate',

@@ -2,6 +2,7 @@ import request from 'supertest';
 import { beforeEach, describe, expect, it } from 'vitest';
 import app from '../src/app.js';
 import { Service } from '../src/models/Service.js';
+import { ingestAuth } from './helpers.js';
 
 const MIN = 60 * 1000;
 
@@ -12,7 +13,7 @@ const deploy = {
   author: 'sam',
 };
 
-const post = (body) => request(app).post('/api/deploys').send(body);
+const post = (body) => request(app).post('/api/deploys').set(ingestAuth).send(body);
 
 beforeEach(async () => {
   await Service.create([

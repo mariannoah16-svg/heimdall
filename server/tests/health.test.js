@@ -2,7 +2,7 @@ import express from 'express';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import app from '../src/app.js';
+import app, { createApp } from '../src/app.js';
 import { errorHandler } from '../src/middleware/errorHandler.js';
 import { validate } from '../src/middleware/validate.js';
 
@@ -11,7 +11,13 @@ describe('GET /api/health', () => {
     const res = await request(app).get('/api/health');
 
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ status: 'ok', db: 'up' });
+    expect(res.body).toMatchObject({ status: 'ok', db: 'up', ingestAuth: true });
+  });
+
+  it('reports ingestAuth false when no ingest token is configured', async () => {
+    const res = await request(createApp({ ingestToken: null })).get('/api/health');
+
+    expect(res.body.ingestAuth).toBe(false);
   });
 });
 
