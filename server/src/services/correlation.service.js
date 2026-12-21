@@ -15,7 +15,22 @@ function windowOf(incident, windowMinutes = DEFAULT_WINDOW_MINUTES) {
   return { start: new Date(end.getTime() - windowMinutes * MINUTE_MS), end };
 }
 
-const isInWindow = (deploy, { start, end }) => deploy.deployedAt >= start && deploy.deployedAt <= end;
+/**
+ * The newest deploy in the window, from one service's deploys sorted newest first.
+ * Binary search for the first one not after the window's end: if that is too old,
+ * every later one is older still. Keeps the board fast with thousands of incidents.
+ */
+function newestInWindow(deploys, { start, end }) {
+  let low = 0;
+  let high = deploys.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if (deploys[middle].deployedAt <= end) high = middle;
+    else low = middle + 1;
+  }
+  const newest = deploys[low];
+  return newest && newest.deployedAt >= start ? newest : null;
+}
 
 const minutesBefore = (deploy, { end }) => Math.round((end.getTime() - deploy.deployedAt.getTime()) / MINUTE_MS);
 
@@ -79,7 +94,7 @@ export async function findLatestSuspects(incidents) {
   return new Map(
     incidents.map((incident, index) => {
       const window = windows[index];
-      const suspect = byService.get(String(incident.service))?.find((deploy) => isInWindow(deploy, window));
+      const suspect = newestInWindow(byService.get(String(incident.service)) ?? [], window);
       return [
         String(incident._id),
         suspect

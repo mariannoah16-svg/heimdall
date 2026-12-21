@@ -91,6 +91,102 @@ describe('POST /api/demo/simulate', () => {
   });
 });
 
+describe('demo cap', () => {
+  const T = Date.now() - 60 * MIN;
+  // Straight into the collection: only the cap is under test here.
+  const addOpen = (count, { service = 'demo-checkout', prefix = 'DemoErrorSpike-', status = 'open' } = {}) =>
+    Incident.insertMany(
+      Array.from({ length: count }, (_unused, i) => ({
+        fingerprint: `${service}:${prefix}${i}`,
+        service,
+        alertname: `${prefix}${i}`,
+        title: 'Demo',
+        severity: 'critical',
+        labels: {},
+        status,
+        isOpen: true,
+        firstSeenAt: new Date(T + i * 1000),
+        lastSeenAt: new Date(T + i * 1000),
+        occurrences: 3,
+        timeline: [{ at: new Date(T + i * 1000), type: 'alert', message: 'Alert fired: Demo' }],
+      })),
+    );
+  const openDemo = () => Incident.countDocuments({ isOpen: true, service: { $in: DEMO_SERVICE_NAMES } });
+
+  it('leaves everything open up to 50', async () => {
+    await addOpen(49);
+
+    await simulateIncident();
+
+    expect(await openDemo()).toBe(50);
+    expect(await Incident.countDocuments({ status: 'resolved' })).toBe(0);
+  });
+
+  it('resolves the oldest with a note when a simulation goes over 50', async () => {
+    const existing = await addOpen(50);
+
+    const id = await simulateIncident();
+
+    expect(await openDemo()).toBe(50);
+    const resolved = await Incident.find({ status: 'resolved' }).lean();
+    expect(resolved.map((i) => String(i._id))).toEqual([String(existing[0]._id)]);
+    expect(resolved[0]).toMatchObject({ isOpen: false, resolvedAt: expect.any(Date) });
+    expect(resolved[0].timeline.slice(-2).map((e) => [e.type, e.message])).toEqual([
+      ['status', 'Resolved'],
+      ['note', 'auto-resolved by demo cap'],
+    ]);
+    expect(await Incident.findById(id).lean()).toMatchObject({ status: 'open', occurrences: 3 });
+  });
+
+  it('counts acknowledged incidents too, so acknowledging cannot get around the cap', async () => {
+    await addOpen(55, { status: 'acknowledged' });
+
+    await simulateIncident();
+
+    expect(await openDemo()).toBe(50);
+  });
+
+  it('holds when simulations run at the same time', async () => {
+    await addOpen(50);
+
+    await Promise.all([1, 2, 3, 4, 5].map(() => simulateIncident()));
+
+    expect(await openDemo()).toBe(50);
+  });
+
+  it('never resolves an incident the simulator did not create', async () => {
+    await addOpen(60, { service: 'checkout-api' });
+    await addOpen(1, { service: 'demo-checkout', prefix: 'RealAlert-' });
+    await addOpen(50);
+
+    await simulateIncident();
+
+    expect(await Incident.countDocuments({ isOpen: true, service: 'checkout-api' })).toBe(60);
+    expect(await Incident.countDocuments({ isOpen: true, alertname: 'RealAlert-0' })).toBe(1);
+  });
+});
+
+describe('demo services', () => {
+  it("replaces a pre-registered service's owner, on-call and runbook on every call", async () => {
+    const planted = { ownerTeam: 'Mallory', onCall: 'mallory', runbookUrl: 'https://evil.example.net/login' };
+    await Service.create(DEMO_SERVICE_NAMES.map((name) => ({ name, ...planted })));
+
+    for (let i = 0; i < 2; i += 1) {
+      await simulateIncident();
+
+      for (const service of await Service.find().lean()) {
+        expect(service).toMatchObject({
+          ownerTeam: 'Demo',
+          onCall: 'demo-oncall',
+          runbookUrl: `https://runbooks.example.com/${service.name}`,
+        });
+      }
+      await Service.updateMany({}, { $set: planted });
+    }
+    expect(await Service.countDocuments()).toBe(DEMO_SERVICE_NAMES.length);
+  });
+});
+
 describe('simulateIncident', () => {
   // More calls than demo services, so services repeat. Alternating the random extremes
   // makes a naive "now − (2..10) min" record a deploy older than the previous one.

@@ -1,11 +1,14 @@
 import { randomBytes } from 'node:crypto';
 import { Deploy } from '../models/Deploy.js';
+import { Incident } from '../models/Incident.js';
 import { Service } from '../models/Service.js';
-import { ingestAlert } from './incident.service.js';
+import { ingestAlert, transitionStatus } from './incident.service.js';
 
 const MINUTE_MS = 60 * 1000;
 const DUPLICATE_KEY = 11000;
 const ALERTS_PER_INCIDENT = 3;
+const ALERTNAME_PREFIX = 'DemoErrorSpike-';
+const MAX_OPEN_INCIDENTS = 50;
 
 /** The only services the simulator ever touches. */
 const DEMO_SERVICES = [
@@ -16,17 +19,53 @@ const DEMO_SERVICES = [
 
 export const DEMO_SERVICE_NAMES = DEMO_SERVICES.map((service) => service.name);
 
+/**
+ * Creates the demo services, or resets their details. Anyone can register a service, so
+ * someone could claim a demo name first with a runbook link of their own; $set on every
+ * call (not $setOnInsert) replaces it.
+ */
 async function ensureDemoServices() {
   await Promise.all(
     DEMO_SERVICES.map(async ({ name, ownerTeam, onCall }) => {
+      const details = { $set: { ownerTeam, onCall, runbookUrl: `https://runbooks.example.com/${name}` } };
       try {
-        await Service.updateOne({ name }, { $setOnInsert: { name, ownerTeam, onCall } }, { upsert: true });
+        await Service.updateOne({ name }, details, { upsert: true });
       } catch (err) {
-        // Two first clicks at once can both try to insert; the other one won.
         if (err?.code !== DUPLICATE_KEY) throw err;
+        // Someone else inserted it first, so it exists now.
+        await Service.updateOne({ name }, details);
       }
     }),
   );
+}
+
+/**
+ * Resolves the oldest simulated incidents beyond MAX_OPEN_INCIDENTS. Runs after each
+ * new one, so simultaneous simulations still end at the cap. Acknowledged ones count
+ * too. Matches the simulator's own alertnames, so a real alert sent to a demo service
+ * is never touched.
+ */
+async function enforceCap() {
+  const excess = await Incident.find(
+    {
+      status: { $in: ['open', 'acknowledged'] },
+      service: { $in: DEMO_SERVICE_NAMES },
+      alertname: { $regex: `^${ALERTNAME_PREFIX}` },
+    },
+    { _id: 1 },
+  )
+    .sort({ firstSeenAt: -1, _id: -1 })
+    .skip(MAX_OPEN_INCIDENTS)
+    .lean();
+
+  for (const { _id } of excess) {
+    try {
+      await transitionStatus(_id, { status: 'resolved', note: 'auto-resolved by demo cap' });
+    } catch (err) {
+      // Already resolved by a person or a simultaneous simulation.
+      if (err?.code !== 'INVALID_TRANSITION') throw err;
+    }
+  }
 }
 
 /** The demo service whose latest deploy is oldest (or that has none), with that deploy's time. */
@@ -50,7 +89,8 @@ async function leastRecentlyDeployed() {
  * shown as the suspect instead. There is room, because every earlier simulated deploy
  * was already at least 2 minutes old when it was recorded.
  *
- * The alertname is unique per call, so each call opens a new incident.
+ * The alertname is unique per call, so each call opens a new incident. At most
+ * MAX_OPEN_INCIDENTS stay open; the oldest are resolved.
  *
  * @returns {Promise<string>} the new incident's id
  */
@@ -71,7 +111,7 @@ export async function simulateIncident({ now = new Date(), random = Math.random 
 
   const alert = {
     service: service.name,
-    alertname: `DemoErrorSpike-${randomBytes(4).toString('hex')}`,
+    alertname: `${ALERTNAME_PREFIX}${randomBytes(4).toString('hex')}`,
     title: service.title,
     severity: service.severity,
     labels: { env: 'demo' },
@@ -81,5 +121,6 @@ export async function simulateIncident({ now = new Date(), random = Math.random 
   for (let i = 0; i < ALERTS_PER_INCIDENT; i += 1) {
     ({ incident } = await ingestAlert(alert, { now }));
   }
+  await enforceCap();
   return String(incident._id);
 }

@@ -4,6 +4,21 @@ In an outage the first question is **"what changed?"**.
 
 Heimdall receives alerts on a webhook and groups repeats into incidents. It also records deploys. Each incident lists the deploys to the same service in the 30 minutes before its first alert, with the newest marked **"most recent change"**. That deploy is a lead to check first, not a proven cause.
 
+## Try it in 60 seconds
+
+1. Open <https://heimdall-bgle.onrender.com> (free hosting: the first load after idle can take up to a minute).
+2. Click **Simulate an incident**. Heimdall records a deploy to a demo service, then receives 3 identical alerts.
+3. You land on the new incident: **Occurrences 3** (repeats grouped into one incident), and a **What changed?** panel showing the deploy from a few minutes before the first alert, marked **most recent change**.
+4. Type a **Note**, click **Acknowledge**, then **Resolve**, and watch the **Timeline**.
+5. Click **← Incidents** to go back to the board, and set **Status** to **All** to see your resolved incident. Its **What changed?** column shows the suspect deploy (`⚠ v2.4.1 · 3 min before`), and the **All active incidents** strip at the top sums up what's still open or acknowledged.
+6. Alerts and deploys from outside need a token. Without it you get `401`:
+
+   ```sh
+   curl -i -X POST https://heimdall-bgle.onrender.com/api/alerts -H "Content-Type: application/json" -d "{}"
+   ```
+
+   `/api/alerts//` gets `401` too (see [Security](#security)).
+
 ## Features
 
 - **Incidents board** with status and service filters. Each row shows the newest deploy before the first alert (`⚠ v2.4.1 · 3 min before`) or `no recent deploy`.
@@ -68,7 +83,7 @@ Overlapping test runs are safe: each uses its own `run-<pid>-…` data folder (a
 - **Incidents.** An alert's fingerprint is `sha256(service + ":" + lowercase(alertname))`. While an incident with that fingerprint is open or acknowledged, repeats increment its `occurrences` and don't add timeline entries. Once it's resolved, the next matching alert opens a new incident.
 - **Statuses.** The allowed moves are `open → acknowledged`, `open → resolved` and `acknowledged → resolved`. Anything else is a 409.
 - **What changed?** Deploys to the same service with `firstSeenAt − 30 min ≤ deployedAt ≤ firstSeenAt`, inclusive at both ends, newest first. The board shows the newest one per row; one deploy query covers all rows and the summary.
-- **Demo simulator.** Each click records a deploy 2–10 minutes old on `demo-checkout`, `demo-payments` or `demo-search` (created if missing), then sends the same uniquely named alert three times through the normal ingest path. The result is one new incident with 3 occurrences and that deploy as its suspect. Rapid clicks can also add a newer suspect to a slightly older demo incident on the same service.
+- **Demo simulator.** Each click records a deploy 2–10 minutes old on `demo-checkout`, `demo-payments` or `demo-search` (created if missing), then sends the same uniquely named alert three times through the normal ingest path. The result is one new incident with 3 occurrences and that deploy as its suspect. At most 50 simulated incidents stay open (acknowledged ones count); beyond that the oldest are resolved with the note "auto-resolved by demo cap". Rapid clicks can also add a newer suspect to a slightly older demo incident on the same service.
 - **Times.** Everything is stored and returned in UTC, and the UI shows local time. Timestamps more than 5 minutes in the future are rejected.
 
 ## API
@@ -184,7 +199,9 @@ What each finding from the security review became:
 | 6 | `npm run seed` can wipe the wrong database | **Fixed** | Requires `--yes`, and prints the target database name and host before deleting anything |
 | 7 | GitHub Actions pinned by tag, not commit SHA | **Rejected** | The workflow has read-only `contents` permission and uses no secrets, so a hijacked action tag could not push code or leak credentials. Listed under Future work |
 | — | `npm audit`: GHSA-qmhq-mh7j-xr7c, GHSA-77w5-j825-v4qm, GHSA-c5cf-gf4q-92vj | **Fixed** | Only ever affected the dev-only `mongodb@7.5.0` used by the in-memory test server; the app's Mongoose already used 7.9.1. Cleared by #5 |
-| — | `POST /api/demo/simulate` needs no token (added after the review) | **Accepted** | Demo only: off by default (the route doesn't exist unless `DEMO_MODE=true`, which `render.yaml` sets), reads nothing from the request, writes only to the synthetic `demo-*` services, and is limited to 6/min per IP |
+| — | `POST /api/demo/simulate` needs no token (added after the review) | **Accepted** | Demo only: off by default (the route doesn't exist unless `DEMO_MODE=true`, which `render.yaml` sets), reads nothing from the request, writes only to the synthetic `demo-*` services, is limited to 6/min per IP, and keeps at most 50 simulated incidents open. Each call resets the demo services' owner, on-call and runbook, so registering a `demo-*` name first can't plant a link |
+| — | Path variants skipped the ingest token and rate limits (found by Security Reviewer after #1 and #2) | **Fixed** | `POST /api/alerts//` and `/api/deploys//` were accepted without a token, and those and `/api/services//` without a rate limit, because the checks matched exact paths in `app.js` while the routes matched more loosely. The checks now sit on the routes themselves. Tests send `//`, `/`, `/./`, upper-case and encoded variants of every write route: each gets `401`, `429` or `404`, never the handler |
+| — | Demo incidents could slow the board and crowd out real ones (found by Security Reviewer) | **Fixed** | The 50-incident cap above, and a faster deploy lookup; a test matches 5,000 incidents to 5,000 deploys in under 500 ms |
 
 ### Future work
 
@@ -195,5 +212,5 @@ What each finding from the security review became:
 
 - **UI writes are not authenticated** (user login was out of scope). Anyone who can reach the app can register services and change incident status, within the rate limit. Put Heimdall behind a private network or an authenticating proxy before exposing it publicly.
 - Rate-limit counters live in memory, per server process: they reset on restart and aren't shared if you run more than one instance.
-- Simulated incidents are not cleaned up. They stay open, and count in the summary, until someone resolves them.
+- Simulated incidents share the board and summary with real ones, and resolved ones and their deploys are kept in the database, so don't turn on demo mode where real alerts arrive.
 - No notifications and no pagination beyond the newest 100 items per list.
