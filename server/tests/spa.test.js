@@ -18,7 +18,8 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await rm(clientDist, { recursive: true, force: true });
+  // Unset if an earlier hook failed; rm(undefined) would hide the real error.
+  if (clientDist) await rm(clientDist, { recursive: true, force: true });
 });
 
 describe('serving the client (production mode)', () => {

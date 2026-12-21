@@ -52,6 +52,8 @@ After seeding, open the board and click **Checkout 5xx rate above 5%**. Its "Wha
 
 Server tests run against an in-memory MongoDB (mongodb-memory-server). Its `mongod` binary downloads on the first `npm test`, not during `npm install`, into `.cache/mongodb-binaries`. Test data goes in `.cache/mongodb-data` and is deleted after each run. Both folders are git-ignored. MongoDB needs about 500 MB free on that drive.
 
+Overlapping test runs are safe: each uses its own `run-<pid>-…` data folder (about 200 MB), and folders left by interrupted runs are cleared at the start of the next one.
+
 ## How it works
 
 - **Incidents.** An alert's fingerprint is `sha256(service + ":" + lowercase(alertname))`. While an incident with that fingerprint is open or acknowledged, repeats increment its `occurrences` and don't add timeline entries. Once it's resolved, the next matching alert opens a new incident.
