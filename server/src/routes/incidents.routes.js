@@ -1,13 +1,22 @@
 import { Router } from 'express';
 import { getIncident, listIncidents, updateIncidentStatus } from '../controllers/incidents.controller.js';
+import { jsonBody } from '../middleware/jsonBody.js';
 import { validate } from '../middleware/validate.js';
 import { idParams } from '../validators/common.js';
 import { listIncidentsQuery, updateStatusBody } from '../validators/incident.js';
 
-const router = Router();
+export default function incidentRoutes({ guards }) {
+  const router = Router();
 
-router.get('/', validate({ query: listIncidentsQuery }), listIncidents);
-router.get('/:id', validate({ params: idParams }), getIncident);
-router.patch('/:id/status', validate({ params: idParams, body: updateStatusBody }), updateIncidentStatus);
+  router.get('/', validate({ query: listIncidentsQuery }), listIncidents);
+  router.get('/:id', validate({ params: idParams }), getIncident);
+  router.patch(
+    '/:id/status',
+    guards.write,
+    jsonBody,
+    validate({ params: idParams, body: updateStatusBody }),
+    updateIncidentStatus,
+  );
 
-export default router;
+  return router;
+}

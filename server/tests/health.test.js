@@ -39,7 +39,7 @@ describe('error shape', () => {
 
   it('answers malformed JSON with 400', async () => {
     const res = await request(app)
-      .post('/api/health')
+      .post('/api/services')
       .set('Content-Type', 'application/json')
       .send('{"broken":');
 

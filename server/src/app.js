@@ -4,17 +4,12 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import helmet from 'helmet';
 import { env, isProduction } from './config/env.js';
-import { simulate } from './controllers/demo.controller.js';
 import { errorHandler } from './middleware/errorHandler.js';
+import { createGuards } from './middleware/guards.js';
 import { notFound } from './middleware/notFound.js';
-import { createLimiters } from './middleware/rateLimits.js';
-import { requireIngestToken } from './middleware/requireIngestToken.js';
-import apiRoutes from './routes/index.js';
+import createApiRoutes from './routes/index.js';
 
 const DEFAULT_CLIENT_DIST = fileURLToPath(new URL('../../client/dist', import.meta.url));
-
-/** Machine-to-machine endpoints guarded by INGEST_TOKEN and the ingest rate limit. */
-export const INGEST_PATHS = ['/api/alerts', '/api/deploys'];
 
 const DEFAULT_RATE_LIMITS = {
   ingestPerMinute: env.RATE_LIMIT_INGEST_PER_MIN,
@@ -29,12 +24,11 @@ const DEFAULT_RATE_LIMITS = {
  *
  * Order matters:
  * 0. security headers (helmet), so even 401/429/404 responses carry them
- * 1. rate limits on write routes, then the ingest token check, both before body
- *    parsing, so rejected bodies are never parsed (and token guessing is limited)
- * 2. /api routes
- * 3. the /api 404, so an API typo gets JSON, never index.html
- * 4. static files and the SPA fallback
- * 5. the global 404 and the error handler
+ * 1. /api routes; each write route runs its own rate limit and token check, then
+ *    parses its body, so rejected bodies are never parsed
+ * 2. the /api 404, so an API typo gets JSON, never index.html
+ * 3. static files and the SPA fallback
+ * 4. the global 404 and the error handler
  */
 // ingestToken: null turns the check off (an omitted/undefined value uses env.INGEST_TOKEN).
 export function createApp({
@@ -72,16 +66,7 @@ export function createApp({
   // Likewise, so the client knows whether to offer "Simulate an incident".
   app.locals.demoMode = demoMode;
 
-  const limiters = createLimiters(rateLimits);
-  app.post(INGEST_PATHS, limiters.ingest, requireIngestToken(ingestToken));
-  app.post('/api/services', limiters.write);
-  app.patch('/api/incidents/:id/status', limiters.write);
-  // Unauthenticated, so it exists only in demo mode (otherwise the /api 404 answers).
-  // Before express.json: it takes no input, so a body is never even parsed.
-  if (demoMode) app.post('/api/demo/simulate', limiters.demo, simulate);
-  app.use(express.json({ limit: '100kb' }));
-
-  app.use('/api', apiRoutes);
+  app.use('/api', createApiRoutes({ guards: createGuards({ rateLimits, ingestToken }), demoMode }));
   app.use('/api', notFound);
 
   if (serveClient) {

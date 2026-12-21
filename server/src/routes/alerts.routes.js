@@ -1,10 +1,13 @@
 import { Router } from 'express';
 import { postAlert } from '../controllers/alerts.controller.js';
+import { jsonBody } from '../middleware/jsonBody.js';
 import { validate } from '../middleware/validate.js';
 import { ingestAlertBody } from '../validators/alert.js';
 
-const router = Router();
+export default function alertRoutes({ guards }) {
+  const router = Router();
 
-router.post('/', validate({ body: ingestAlertBody }), postAlert);
+  router.post('/', guards.ingest, jsonBody, validate({ body: ingestAlertBody }), postAlert);
 
-export default router;
+  return router;
+}
