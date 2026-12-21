@@ -51,6 +51,19 @@ export interface Incident {
   timeline?: TimelineEntry[];
 }
 
+/** A row on the board: an incident with the newest deploy in its window, if any. */
+export interface IncidentListItem extends Incident {
+  suspectDeploy: Pick<SuspectDeploy, 'version' | 'commitSha' | 'minutesBeforeAlert'> | null;
+}
+
+/** Over all open + acknowledged incidents, whatever the list is filtered to. */
+export interface IncidentSummary {
+  openCritical: number;
+  openWarning: number;
+  acknowledged: number;
+  openWithSuspectPct: number;
+}
+
 export interface IncidentDetail {
   incident: Incident & { timeline: TimelineEntry[] };
   /** null if the service has since been removed. */
@@ -79,6 +92,8 @@ export interface Health {
   uptimeSeconds: number;
   /** True when POST /api/alerts and /api/deploys need a Bearer token (always in production). */
   ingestAuth: boolean;
+  /** True when POST /api/demo/simulate is available. */
+  demoMode: boolean;
 }
 
 export interface ApiErrorDetails {

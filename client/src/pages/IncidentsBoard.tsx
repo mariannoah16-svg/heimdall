@@ -7,9 +7,11 @@ import {
   type LoaderFunctionArgs,
 } from 'react-router';
 import { api } from '../api';
-import { SeverityBadge, StatusBadge } from '../components/Badges';
+import { SeverityBadge, StatusBadge, SuspectChip } from '../components/Badges';
 import { EmptyState } from '../components/EmptyState';
 import { inputClass } from '../components/Field';
+import { SimulateButton } from '../components/SimulateButton';
+import { SummaryStrip } from '../components/SummaryStrip';
 import { formatDateTime, formatRelative } from '../lib/time';
 import type { IncidentStatus } from '../types';
 
@@ -30,15 +32,19 @@ export async function incidentsLoader({ request }: LoaderFunctionArgs) {
   const params = new URL(request.url).searchParams;
   const filter = filterFrom(params);
   const service = params.get('service') || undefined;
-  const [incidents, services] = await Promise.all([
+  const [{ incidents, summary }, services, health] = await Promise.all([
     api.listIncidents({ status: STATUS_FILTERS[filter].statuses, service }, request.signal),
     api.listServices(request.signal),
+    // Only decides whether to show the demo button, so it must not break the board.
+    api.getHealth(request.signal).catch(() => null),
   ]);
-  return { incidents, services, filter, service, loadedAt: new Date().toISOString() };
+  const demoMode = health?.demoMode ?? false;
+  return { incidents, summary, services, demoMode, filter, service, loadedAt: new Date().toISOString() };
 }
 
 export function IncidentsBoard() {
-  const { incidents, services, filter, service, loadedAt } = useLoaderData<typeof incidentsLoader>();
+  const { incidents, summary, services, demoMode, filter, service, loadedAt } =
+    useLoaderData<typeof incidentsLoader>();
   const [searchParams, setSearchParams] = useSearchParams();
   const revalidator = useRevalidator();
   const navigation = useNavigation();
@@ -99,8 +105,11 @@ export function IncidentsBoard() {
           >
             {revalidator.state === 'loading' ? 'Refreshing…' : 'Refresh'}
           </button>
+          {demoMode && <SimulateButton />}
         </div>
       </div>
+
+      <SummaryStrip summary={summary} />
 
       <div className={`mt-4 transition-opacity ${busy ? 'opacity-60' : ''}`} aria-busy={busy}>
         {incidents.length === 0 ? (
@@ -114,6 +123,7 @@ export function IncidentsBoard() {
                 <tr>
                   <th className="px-3 py-2">Severity</th>
                   <th className="px-3 py-2">Incident</th>
+                  <th className="px-3 py-2">What changed?</th>
                   <th className="px-3 py-2">Service</th>
                   <th className="px-3 py-2">Status</th>
                   <th className="px-3 py-2 text-right">Occurrences</th>
@@ -134,6 +144,9 @@ export function IncidentsBoard() {
                       {incident.title !== incident.alertname && (
                         <div className="font-mono text-xs text-slate-400">{incident.alertname}</div>
                       )}
+                    </td>
+                    <td className="px-3 py-2">
+                      <SuspectChip deploy={incident.suspectDeploy} />
                     </td>
                     <td className="px-3 py-2 font-mono">{incident.service}</td>
                     <td className="px-3 py-2">

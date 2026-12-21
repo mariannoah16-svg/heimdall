@@ -4,7 +4,9 @@ import type {
   Health,
   Incident,
   IncidentDetail,
+  IncidentListItem,
   IncidentStatus,
+  IncidentSummary,
   NewDeploy,
   NewService,
   Service,
@@ -93,10 +95,10 @@ export const api = {
     request<{ deploy: Deploy }>('/deploys', post(input)).then((b) => b.deploy),
 
   listIncidents: (params: { status?: IncidentStatus[]; service?: string }, signal?: AbortSignal) =>
-    request<{ incidents: Incident[] }>(
+    request<{ incidents: IncidentListItem[]; summary: IncidentSummary }>(
       `/incidents${query({ status: params.status?.join(','), service: params.service })}`,
       { signal },
-    ).then((b) => b.incidents),
+    ),
 
   getIncident: (id: string, signal?: AbortSignal) =>
     request<IncidentDetail>(`/incidents/${encodeURIComponent(id)}`, { signal }),
@@ -106,4 +108,8 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify(input),
     }).then((b) => b.incident),
+
+  /** Demo mode only: creates a synthetic incident and returns its id. */
+  simulateIncident: () =>
+    request<{ incidentId: string }>('/demo/simulate', { method: 'POST' }).then((b) => b.incidentId),
 };

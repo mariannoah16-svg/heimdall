@@ -1,4 +1,4 @@
-import type { IncidentStatus, Severity } from '../types';
+import type { IncidentListItem, IncidentStatus, Severity } from '../types';
 
 const badge = 'inline-flex items-center rounded px-2 py-0.5 text-xs font-medium';
 
@@ -20,4 +20,18 @@ export function SeverityBadge({ severity }: { severity: Severity }) {
 
 export function StatusBadge({ status }: { status: IncidentStatus }) {
   return <span className={`${badge} ${statusStyles[status]}`}>{status}</span>;
+}
+
+/** The newest deploy before the first alert: a lead to check first, not a proven cause. */
+export function SuspectChip({ deploy }: { deploy: IncidentListItem['suspectDeploy'] }) {
+  if (!deploy) return <span className="whitespace-nowrap text-xs text-slate-400">no recent deploy</span>;
+  return (
+    <span
+      className={`${badge} whitespace-nowrap bg-amber-100 text-amber-800`}
+      title={`${deploy.version} (${deploy.commitSha.slice(0, 7)}), the last deploy before the first alert`}
+    >
+      <span className="max-w-32 truncate">⚠ {deploy.version}</span>
+      <span className="whitespace-pre"> · {deploy.minutesBeforeAlert} min before</span>
+    </span>
+  );
 }

@@ -4,6 +4,14 @@ In an outage the first question is **"what changed?"**.
 
 Heimdall receives alerts on a webhook and groups repeats into incidents. It also records deploys. Each incident lists the deploys to the same service in the 30 minutes before its first alert, with the newest marked **"most recent change"**. That deploy is a lead to check first, not a proven cause.
 
+## Features
+
+- **Incidents board** with status and service filters. Each row shows the newest deploy before the first alert (`⚠ v2.4.1 · 3 min before`) or `no recent deploy`.
+- **Summary strip** above the table: open critical, open warning, acknowledged, and the share of active incidents with a recent deploy. It covers all open and acknowledged incidents, whatever the filters.
+- **Incident page** with every suspect deploy, the timeline, owner and runbook, and acknowledge/resolve with a note.
+- **Deploys and services** pages to browse and register them.
+- **Demo mode** (`DEMO_MODE=true`): a **Simulate an incident** button creates a deploy and a matching incident on made-up `demo-*` services, then opens it.
+
 ## Stack
 
 - **server/**: Express 5, Mongoose 9, zod 4 (plain JavaScript, ES modules)
@@ -46,6 +54,7 @@ After seeding, open the board and click **Checkout 5xx rate above 5%**. Its "Wha
 | `INGEST_TOKEN` | — | Shared secret for `POST /api/alerts` and `POST /api/deploys`. **Required in production**; optional in development and test (empty = off). At least 24 characters: `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` |
 | `RATE_LIMIT_INGEST_PER_MIN` | `600` | Per client IP, for `POST /api/alerts` and `POST /api/deploys` |
 | `RATE_LIMIT_WRITE_PER_MIN` | `60` | Per client IP, for `POST /api/services` and `PATCH /api/incidents/:id/status` |
+| `DEMO_MODE` | `false` | `true` enables `POST /api/demo/simulate` and the "Simulate an incident" button. Only `true` or `false`; anything else stops the server at start-up. **`render.yaml` sets it to `true`** |
 | `PORT` | `3000` | Render sets this itself |
 
 ### Tests
@@ -58,7 +67,8 @@ Overlapping test runs are safe: each uses its own `run-<pid>-…` data folder (a
 
 - **Incidents.** An alert's fingerprint is `sha256(service + ":" + lowercase(alertname))`. While an incident with that fingerprint is open or acknowledged, repeats increment its `occurrences` and don't add timeline entries. Once it's resolved, the next matching alert opens a new incident.
 - **Statuses.** The allowed moves are `open → acknowledged`, `open → resolved` and `acknowledged → resolved`. Anything else is a 409.
-- **What changed?** Deploys to the same service with `firstSeenAt − 30 min ≤ deployedAt ≤ firstSeenAt`, inclusive at both ends, newest first.
+- **What changed?** Deploys to the same service with `firstSeenAt − 30 min ≤ deployedAt ≤ firstSeenAt`, inclusive at both ends, newest first. The board shows the newest one per row; one deploy query covers all rows and the summary.
+- **Demo simulator.** Each click records a deploy 2–10 minutes old on `demo-checkout`, `demo-payments` or `demo-search` (created if missing), then sends the same uniquely named alert three times through the normal ingest path. The result is one new incident with 3 occurrences and that deploy as its suspect. Rapid clicks can also add a newer suspect to a slightly older demo incident on the same service.
 - **Times.** Everything is stored and returned in UTC, and the UI shows local time. Timestamps more than 5 minutes in the future are rejected.
 
 ## API
@@ -67,21 +77,26 @@ All endpoints are under `/api` and use JSON.
 
 | Method & path | Body / query | Success |
 |---|---|---|
-| `GET /api/health` | | `200 { status, db, uptimeSeconds, ingestAuth }` (`503` if the DB is down) |
+| `GET /api/health` | | `200 { status, db, uptimeSeconds, ingestAuth, demoMode }` (`503` if the DB is down) |
 | `POST /api/services` | `{ name, ownerTeam, onCall, runbookUrl? }` | `201 { service }` |
 | `GET /api/services` | | `200 { services }` |
 | `POST /api/deploys` 🔑 | `{ service, version, commitSha, author, deployedAt? }` | `201 { deploy }` |
 | `GET /api/deploys` | `?service=` | `200 { deploys }` |
 | `POST /api/alerts` 🔑 | `{ service, alertname, severity, title?, labels?, startsAt? }` | `201` new incident / `200` deduplicated: `{ incident, created }` |
-| `GET /api/incidents` | `?status=open,acknowledged&service=` | `200 { incidents }` (no timelines) |
+| `GET /api/incidents` | `?status=open,acknowledged&service=` | `200 { incidents, summary }` (no timelines; see below) |
 | `GET /api/incidents/:id` | | `200 { incident, service, suspectDeploys }` |
 | `PATCH /api/incidents/:id/status` | `{ status, note? }` | `200 { incident }` |
+| `POST /api/demo/simulate` | none (any body is ignored) | `201 { incidentId }`; `404` unless `DEMO_MODE=true` |
 
 Lists are newest first and capped at 100.
 
+In `GET /api/incidents`:
+- Each incident has `suspectDeploy`: `{ version, commitSha, minutesBeforeAlert }`, or `null` if nothing was deployed to that service in its window.
+- `summary` is `{ openCritical, openWarning, acknowledged, openWithSuspectPct }` over **all** open and acknowledged incidents, ignoring the filters and the 100-row cap. `openCritical` and `openWarning` exclude acknowledged incidents. `openWithSuspectPct` is the whole-number percentage of open and acknowledged incidents with a suspect deploy, `0` when there are none.
+
 🔑 **Ingest endpoints** need `Authorization: Bearer <INGEST_TOKEN>` whenever a token is configured (always in production). `ingestAuth` in `/api/health` says whether it is; when it is, the UI hides its "Record a deploy" form and shows the curl command instead, because the browser has no token to send.
 
-**Rate limits** are per client IP over a one-minute window: 600 for the ingest endpoints, 60 for `POST /api/services` and `PATCH /api/incidents/:id/status` (see [Environment](#environment)). Responses carry `RateLimit` and `RateLimit-Policy` headers; a `429` adds `Retry-After`.
+**Rate limits** are per client IP over a one-minute window: 600 for the ingest endpoints, 60 for `POST /api/services` and `PATCH /api/incidents/:id/status` (see [Environment](#environment)), and a fixed 6 for `POST /api/demo/simulate`. Responses carry `RateLimit` and `RateLimit-Policy` headers; a `429` adds `Retry-After`.
 
 Field rules:
 - `name` and `service` are lowercase kebab-case, e.g. `checkout-api`.
@@ -145,7 +160,9 @@ Send the same alert again and the response is `200` with `occurrences: 2`. Witho
 |---|---|
 | Build | `npm ci --include=dev && npm run build && npm prune --omit=dev` |
 | Start | `npm start` |
-| Env | `NODE_VERSION=24`, `NODE_ENV=production`, `MONGODB_URI`, `INGEST_TOKEN` |
+| Env | `NODE_VERSION=24`, `NODE_ENV=production`, `MONGODB_URI`, `INGEST_TOKEN`, `DEMO_MODE=true` |
+
+The Blueprint turns **demo mode on**, so any visitor can create demo incidents. For real use, set `DEMO_MODE` to `"false"` in `render.yaml`.
 
 `--include=dev` matters: with `NODE_ENV=production`, a plain `npm ci` skips the devDependencies (Vite, TypeScript) that the client build needs. `npm prune --omit=dev` then removes them, and the test-only packages, so only production dependencies are deployed.
 
@@ -167,6 +184,7 @@ What each finding from the security review became:
 | 6 | `npm run seed` can wipe the wrong database | **Fixed** | Requires `--yes`, and prints the target database name and host before deleting anything |
 | 7 | GitHub Actions pinned by tag, not commit SHA | **Rejected** | The workflow has read-only `contents` permission and uses no secrets, so a hijacked action tag could not push code or leak credentials. Listed under Future work |
 | — | `npm audit`: GHSA-qmhq-mh7j-xr7c, GHSA-77w5-j825-v4qm, GHSA-c5cf-gf4q-92vj | **Fixed** | Only ever affected the dev-only `mongodb@7.5.0` used by the in-memory test server; the app's Mongoose already used 7.9.1. Cleared by #5 |
+| — | `POST /api/demo/simulate` needs no token (added after the review) | **Accepted** | Demo only: off by default (the route doesn't exist unless `DEMO_MODE=true`, which `render.yaml` sets), reads nothing from the request, writes only to the synthetic `demo-*` services, and is limited to 6/min per IP |
 
 ### Future work
 
@@ -177,4 +195,5 @@ What each finding from the security review became:
 
 - **UI writes are not authenticated** (user login was out of scope). Anyone who can reach the app can register services and change incident status, within the rate limit. Put Heimdall behind a private network or an authenticating proxy before exposing it publicly.
 - Rate-limit counters live in memory, per server process: they reset on restart and aren't shared if you run more than one instance.
+- Simulated incidents are not cleaned up. They stay open, and count in the summary, until someone resolves them.
 - No notifications and no pagination beyond the newest 100 items per list.
