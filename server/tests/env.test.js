@@ -57,6 +57,24 @@ describe('parseEnv', () => {
     expect(result.data.INGEST_TOKEN).toBe(TOKEN);
   });
 
+  it.each([
+    [undefined, false],
+    ['', false],
+    ['false', false],
+    ['true', true],
+  ])('reads DEMO_MODE=%s as %s', (DEMO_MODE, expected) => {
+    const result = parseEnv({ NODE_ENV: 'development', MONGODB_URI: URI, DEMO_MODE });
+
+    expect(result.data.DEMO_MODE).toBe(expected);
+  });
+
+  it('rejects any other DEMO_MODE', () => {
+    const result = parseEnv({ NODE_ENV: 'development', MONGODB_URI: URI, DEMO_MODE: 'yes' });
+
+    expect(result.success).toBe(false);
+    expect(issuesFor(result, 'DEMO_MODE')).toEqual(['DEMO_MODE must be "true" or "false"']);
+  });
+
   it('defaults the rate limits to 600 and 60 per minute', () => {
     const result = parseEnv({ NODE_ENV: 'development', MONGODB_URI: URI });
 

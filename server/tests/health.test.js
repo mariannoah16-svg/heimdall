@@ -19,6 +19,12 @@ describe('GET /api/health', () => {
 
     expect(res.body.ingestAuth).toBe(false);
   });
+
+  it.each([true, false])('reports demoMode %s', async (demoMode) => {
+    const res = await request(createApp({ demoMode })).get('/api/health');
+
+    expect(res.body.demoMode).toBe(demoMode);
+  });
 });
 
 describe('error shape', () => {

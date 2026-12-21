@@ -31,6 +31,14 @@ const envSchema = z
     ),
     RATE_LIMIT_INGEST_PER_MIN: positiveInt(600),
     RATE_LIMIT_WRITE_PER_MIN: positiveInt(60),
+    // Only the exact words, so a typo stops start-up instead of silently picking one.
+    DEMO_MODE: z.preprocess(
+      emptyAsUnset,
+      z
+        .enum(['true', 'false'], { error: 'DEMO_MODE must be "true" or "false"' })
+        .default('false')
+        .transform((value) => value === 'true'),
+    ),
   })
   .superRefine((cfg, ctx) => {
     if (cfg.NODE_ENV === 'production' && !cfg.INGEST_TOKEN) {

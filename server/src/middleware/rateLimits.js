@@ -25,14 +25,16 @@ function limiter(name, perMinute) {
 }
 
 /**
- * Two per-IP limits:
+ * Per-IP limits:
  * - ingest (POST /api/alerts, /api/deploys): high, so an alert storm from one
  *   Alertmanager is not dropped;
- * - write (UI writes: POST /api/services, PATCH /api/incidents/:id/status): low.
+ * - write (UI writes: POST /api/services, PATCH /api/incidents/:id/status): low;
+ * - demo (POST /api/demo/simulate, demo mode only): very low, since it needs no token.
  * Each call builds fresh in-memory stores, so every app instance counts on its own.
  */
-export function createLimiters({ ingestPerMinute, writePerMinute }) {
+export function createLimiters({ ingestPerMinute, writePerMinute, demoPerMinute = 6 }) {
   return {
+    demo: limiter('demo', demoPerMinute),
     ingest: limiter('ingest', ingestPerMinute),
     write: limiter('write', writePerMinute),
   };

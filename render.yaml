@@ -24,3 +24,7 @@ services:
       # the server refuses to start without it.
       - key: INGEST_TOKEN
         sync: false
+      # Shows "Simulate an incident" on the board. Anyone can then create incidents on
+      # the synthetic demo-* services without a token. Set to "false" for real use.
+      - key: DEMO_MODE
+        value: "true"

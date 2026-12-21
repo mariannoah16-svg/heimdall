@@ -9,5 +9,7 @@ export function getHealth(req, res) {
     // True when POST /api/alerts and /api/deploys need a Bearer token; the client
     // then hides the "Record deploy" form.
     ingestAuth: Boolean(req.app.locals.ingestAuth),
+    // True when POST /api/demo/simulate exists; the client then shows its button.
+    demoMode: Boolean(req.app.locals.demoMode),
   });
 }

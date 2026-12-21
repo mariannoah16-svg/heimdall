@@ -1,6 +1,8 @@
+import mongoose from 'mongoose';
 import request from 'supertest';
 import { beforeEach, describe, expect, it } from 'vitest';
 import app from '../src/app.js';
+import { Deploy } from '../src/models/Deploy.js';
 import { Incident } from '../src/models/Incident.js';
 import { Service } from '../src/models/Service.js';
 import { ingestAuth } from './helpers.js';
@@ -72,6 +74,133 @@ describe('GET /api/incidents', () => {
 
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe('VALIDATION_ERROR');
+  });
+});
+
+describe('GET /api/incidents: suspect deploys and summary', () => {
+  const MIN = 60 * 1000;
+  const T = new Date(Date.now() - 60 * MIN);
+
+  const addDeploy = (version, offsetMs, service = 'checkout-api') =>
+    Deploy.create({
+      service,
+      version,
+      commitSha: 'abcdef1',
+      author: 'sam',
+      deployedAt: new Date(T.getTime() + offsetMs),
+    });
+  const fireAt = (overrides = {}) => fire({ startsAt: T.toISOString(), ...overrides });
+  const list = async (query = {}) => {
+    const res = await request(app).get('/api/incidents').query(query);
+    expect(res.status).toBe(200);
+    return res.body;
+  };
+
+  /** Runs fn and returns the methods it called on the deploys collection, of any kind. */
+  async function deployQueries(fn) {
+    const calls = [];
+    mongoose.set('debug', (collection, method) => {
+      if (collection === Deploy.collection.name) calls.push(method);
+    });
+    try {
+      await fn();
+    } finally {
+      mongoose.set('debug', false);
+    }
+    return calls;
+  }
+
+  it('gives each row the newest deploy in its own window', async () => {
+    await addDeploy('v1', -12 * MIN);
+    await addDeploy('v2', -3 * MIN);
+    await addDeploy('after-alert', 1);
+    await addDeploy('other-service', -1 * MIN, 'search');
+    await fireAt();
+
+    const { incidents } = await list();
+
+    expect(incidents[0].suspectDeploy).toEqual({ version: 'v2', commitSha: 'abcdef1', minutesBeforeAlert: 3 });
+  });
+
+  it('matches incidents on different services and at different times independently', async () => {
+    await addDeploy('checkout-old', -65 * MIN);
+    await addDeploy('checkout-new', -5 * MIN);
+    await addDeploy('search-new', -7 * MIN, 'search');
+    await fireAt({ alertname: 'Now' });
+    await fireAt({ alertname: 'Earlier', startsAt: new Date(T.getTime() - 60 * MIN).toISOString() });
+    await fireAt({ alertname: 'Search', service: 'search' });
+
+    const { incidents } = await list();
+
+    const versions = Object.fromEntries(incidents.map((i) => [i.alertname, i.suspectDeploy?.version]));
+    expect(versions).toEqual({ Now: 'checkout-new', Earlier: 'checkout-old', Search: 'search-new' });
+  });
+
+  it.each([
+    ['exactly 30 min before', -30 * MIN, 30],
+    ['at the first alert', 0, 0],
+  ])('includes a deploy %s', async (_name, offset, minutesBeforeAlert) => {
+    await addDeploy('edge', offset);
+    await fireAt();
+
+    expect((await list()).incidents[0].suspectDeploy).toMatchObject({ version: 'edge', minutesBeforeAlert });
+  });
+
+  it('gives null when no deploy is in the window, even if another incident widens the query', async () => {
+    await addDeploy('too-old', -30 * MIN - 1);
+    await fireAt({ alertname: 'Now' });
+    await fireAt({ alertname: 'Earlier', service: 'search', startsAt: new Date(T.getTime() - 60 * MIN).toISOString() });
+
+    const { incidents } = await list();
+
+    expect(incidents.map((i) => i.suspectDeploy)).toEqual([null, null]);
+  });
+
+  describe('with a mix of incidents', () => {
+    beforeEach(async () => {
+      await addDeploy('v2', -3 * MIN);
+      await fireAt({ alertname: 'Critical' });
+      await fireAt({ alertname: 'Warning', severity: 'warning', service: 'search' });
+      const acked = await fireAt({ alertname: 'Acked', service: 'search' });
+      const resolved = await fireAt({ alertname: 'Resolved' });
+      await patchStatus(acked._id, { status: 'acknowledged' }).expect(200);
+      await patchStatus(resolved._id, { status: 'resolved' }).expect(200);
+    });
+
+    // 1 of the 3 active incidents has a suspect; the resolved one (which has one too) is not counted.
+    const summary = { openCritical: 1, openWarning: 1, acknowledged: 1, openWithSuspectPct: 33 };
+
+    it.each([
+      ['no filter', {}, 4],
+      ['resolved only', { status: 'resolved' }, 1],
+      ['one service', { service: 'search' }, 2],
+      ['a filter with no rows', { status: 'resolved', service: 'search' }, 0],
+    ])('returns the same summary with %s', async (_name, query, rows) => {
+      const body = await list(query);
+
+      expect(body.incidents).toHaveLength(rows);
+      expect(body.summary).toEqual(summary);
+    });
+
+    it('still finds the suspect for resolved rows', async () => {
+      const { incidents } = await list({ status: 'resolved' });
+
+      expect(incidents[0].suspectDeploy).toMatchObject({ version: 'v2', minutesBeforeAlert: 3 });
+    });
+
+    it.each([
+      ['unfiltered', {}],
+      ['filtered to resolved', { status: 'resolved' }],
+    ])('makes exactly one Deploy query for rows and summary, %s', async (_name, query) => {
+      expect(await deployQueries(() => list(query))).toEqual(['find']);
+    });
+  });
+
+  it('returns a zero summary, not NaN or null, on an empty board', async () => {
+    expect(await list()).toEqual({
+      incidents: [],
+      summary: { openCritical: 0, openWarning: 0, acknowledged: 0, openWithSuspectPct: 0 },
+    });
   });
 });
 

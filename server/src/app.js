@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import helmet from 'helmet';
 import { env, isProduction } from './config/env.js';
+import { simulate } from './controllers/demo.controller.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { notFound } from './middleware/notFound.js';
 import { createLimiters } from './middleware/rateLimits.js';
@@ -41,6 +42,7 @@ export function createApp({
   clientDist = DEFAULT_CLIENT_DIST,
   ingestToken = env.INGEST_TOKEN,
   rateLimits = DEFAULT_RATE_LIMITS,
+  demoMode = env.DEMO_MODE,
   // Render puts exactly one proxy in front of the app. Trusting one hop makes req.ip
   // (and so the rate-limit key) the real client; trusting none in development stops
   // a client from choosing its own key with a forged X-Forwarded-For.
@@ -67,11 +69,16 @@ export function createApp({
   app.set('trust proxy', trustProxy);
   // Read by GET /api/health so the client knows whether ingest needs a token.
   app.locals.ingestAuth = Boolean(ingestToken);
+  // Likewise, so the client knows whether to offer "Simulate an incident".
+  app.locals.demoMode = demoMode;
 
   const limiters = createLimiters(rateLimits);
   app.post(INGEST_PATHS, limiters.ingest, requireIngestToken(ingestToken));
   app.post('/api/services', limiters.write);
   app.patch('/api/incidents/:id/status', limiters.write);
+  // Unauthenticated, so it exists only in demo mode (otherwise the /api 404 answers).
+  // Before express.json: it takes no input, so a body is never even parsed.
+  if (demoMode) app.post('/api/demo/simulate', limiters.demo, simulate);
   app.use(express.json({ limit: '100kb' }));
 
   app.use('/api', apiRoutes);
